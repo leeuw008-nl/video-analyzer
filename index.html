@@ -16,7 +16,7 @@ button{background:#0284c7;color:#fff;border:0;border-radius:8px;padding:9px 14px
 small{color:#9ca3af}
 </style></head><body>
 <h1>🎬 Video Format Analyzer</h1>
-<div class="sub">Sleep videobestanden hierheen. Versie 4, met metadata voor MP4, MOV en WebM. Alles blijft lokaal op je eigen apparaat.</div>
+<div class="sub">Sleep videobestanden hierheen. Versie 5, met metadata voor MP4, MOV en WebM. Alles blijft lokaal op je eigen apparaat.</div>
 <button id="install">⬇ Installeren als app</button>
 <div id="drop">📂 Klik of sleep bestanden hierheen<br><small>.mp4 .webm .mov .mkv .avi .m4v .mpg .mpeg .ts .mts .m2ts .wmv .flv .3gp .ogv</small></div>
 <input type="file" id="file" multiple hidden accept="video/*,.mkv,.avi,.ts,.mts,.m2ts,.wmv,.flv,.mpg,.mpeg,.3gp,.ogv,.webm">
@@ -93,6 +93,82 @@ function applyConclusion(tr,hits,info){
   }
 }
 
+
+// --- Beeldanalyse: linker- vs rechterhelft (SBS) en boven- vs onderhelft (OU) ---
+function frameScores(v){
+  var W=256,H=Math.max(2,Math.round(256*v.videoHeight/v.videoWidth));
+  var c=document.createElement('canvas');c.width=W;c.height=H;
+  var ctx=c.getContext('2d',{willReadFrequently:true});
+  ctx.drawImage(v,0,0,W,H);
+  var d=ctx.getImageData(0,0,W,H).data;
+  function lum(x,y){var i=(y*W+x)*4;return (d[i]*0.299+d[i+1]*0.587+d[i+2]*0.114)/255;}
+  function diffSBS(shift){
+    var sum=0,n=0,hw=W/2;
+    for(var y=0;y<H;y+=2)for(var x=8;x<hw-8;x+=2){
+      var x2=x+hw+shift; if(x2<0||x2>=W)continue;
+      sum+=Math.abs(lum(x,y)-lum(x2,y));n++;
+    }
+    return n?sum/n:1;
+  }
+  function diffOU(shift){
+    var sum=0,n=0,hh=Math.floor(H/2);
+    for(var y=4;y<hh-4;y+=2)for(var x=0;x<W;x+=2){
+      var y2=y+hh+shift; if(y2<0||y2>=H)continue;
+      sum+=Math.abs(lum(x,y)-lum(x,y2));n++;
+    }
+    return n?sum/n:1;
+  }
+  var bestSBS=1;for(var s=-6;s<=6;s++)bestSBS=Math.min(bestSBS,diffSBS(s));
+  var bestOU=1;for(var s2=-4;s2<=4;s2++)bestOU=Math.min(bestOU,diffOU(s2));
+  // naad: linkerrand vs rechterrand (bij 360 sluit het beeld rondom aan)
+  var seam=0,n2=0;
+  for(var y2=0;y2<H;y2+=2){seam+=Math.abs(lum(1,y2)-lum(W-2,y2));n2++;}
+  seam=n2?seam/n2:1;
+  // detail/variatie: bij een egaal beeld (lucht/titel) zegt gelijkenis niets
+  var mean=0,cnt=0;
+  for(var yy=0;yy<H;yy+=2)for(var xx=0;xx<W;xx+=2){mean+=lum(xx,yy);cnt++;}
+  mean/=cnt;var varr=0;
+  for(var yy2=0;yy2<H;yy2+=2)for(var xx2=0;xx2<W;xx2+=2){var dd=lum(xx2,yy2)-mean;varr+=dd*dd;}
+  var sd=Math.sqrt(varr/cnt);
+  return {sbs:bestSBS,ou:bestOU,seam:seam,sd:sd};
+}
+function seekTo(v,t){return new Promise(function(res){
+  var done=false;function fin(){if(!done){done=true;res();}}
+  v.onseeked=fin; setTimeout(fin,3000);
+  try{v.currentTime=t;}catch(e){fin();}
+});}
+async function analyzeVisual(v,tr,hits){
+  if(hits.length<2)return;
+  var cell=tr.cells[4];
+  // alleen zinvol als er zowel 2D als 3D kandidaten zijn
+  var has2D=hits.some(function(x){return x[0].indexOf('2D')===0;});
+  var has3D=hits.some(function(x){return x[0].indexOf('3D')===0;});
+  if(!has2D||!has3D)return;
+  var dur=isFinite(v.duration)?v.duration:0;
+  var times=dur>3?[dur*0.15,dur*0.5,dur*0.85]:[0.5];
+  var scores=[];
+  for(var i=0;i<times.length;i++){
+    await seekTo(v,times[i]);
+    try{var sc=frameScores(v);if(sc.sd>0.03)scores.push(sc);}catch(e){}
+  }
+  if(!scores.length)return;
+  function avg(k){return scores.reduce(function(a,s){return a+s[k];},0)/scores.length;}
+  var sbs=avg('sbs'),ou=avg('ou'),seam=avg('seam');
+  var pct=function(x){return Math.round((1-x)*100)+'%';};
+  var info={proj:'',stereo:''}, uitleg='';
+  if(sbs<0.06){info.stereo='side-by-side (beeldanalyse)';uitleg='linker- en rechterhelft zijn '+pct(sbs)+' gelijk';}
+  else if(ou<0.06){info.stereo='over-under (beeldanalyse)';uitleg='boven- en onderhelft zijn '+pct(ou)+' gelijk';}
+  else if(sbs>0.14){info.stereo='mono (beeldanalyse)';uitleg='linker- en rechterhelft zijn slechts '+pct(sbs)+' gelijk'+(seam<0.06?', en de beeldranden sluiten rondom aan (360-naad)':'');}
+  else{
+    cell.innerHTML=hits.map(function(x){return x[0]}).join('<br>')+
+      '<br><span class="warn">⚠ Beeldanalyse onbeslist: helften '+pct(sbs)+' gelijk. Metadata gaf ook geen uitsluitsel.</span>';
+    return;
+  }
+  applyConclusion(tr,hits,info);
+  // vervang 'metadata' in de bevestiging door de beeldanalyse-uitleg
+  cell.innerHTML=cell.innerHTML.replace('Bevestigd door metadata:','Bevestigd door beeldanalyse: '+uitleg+' —');
+}
+
 function handle(files){[...files].forEach(f=>{
  const tr=document.createElement('tr');tr.innerHTML='<td>⏳</td><td><b></b><br><small></small></td><td colspan="9">Analyseren…</td>';
  tr.querySelector('b').textContent=f.name;tr.querySelector('small').textContent='.'+(f.name.split('.').pop()||'').toLowerCase();
@@ -107,7 +183,7 @@ function handle(files){[...files].forEach(f=>{
    const amb=hits.length>1?'<br><span class="warn">⚠ Meerdere formaten hebben deze resolutie; 2D/3D is aan resolutie alleen niet te zien.</span>':'';
    tr.innerHTML='<td class="thumbcell"></td><td><b></b><br><small></small></td><td>'+w+' x '+h+'</td><td>'+ratio(w,h)+'<br><small>'+(w/h).toFixed(3)+'</small></td><td class="ok">'+names+amb+'</td><td>'+eyes+'</td><td>'+fmtDur(d)+'</td><td>'+fmtSize(f.size)+'</td><td>'+br+'</td><td>'+adv+'</td><td class="meta">metadata laden...</td>';
    tr.querySelector('b').textContent=f.name;tr.querySelector('small').textContent='.'+(f.name.split('.').pop()||'').toLowerCase();
-   if(window.analyzeMetadata){analyzeMetadata(f).then(function(res){var c=tr.querySelector('.meta');var m=(res&&res.html)?res.html:res; if(c)c.innerHTML=m;if(res&&res.info)applyConclusion(tr,hits,res.info);}).catch(function(e){var c=tr.querySelector('.meta');if(c)c.textContent='metadata fout: '+e.message;});} v.currentTime=Math.min(1,(d||2)/2);
+   if(window.analyzeMetadata){analyzeMetadata(f).then(function(res){var c=tr.querySelector('.meta');var m=(res&&res.html)?res.html:res; if(c)c.innerHTML=m;if(res&&res.info)applyConclusion(tr,hits,res.info);var beslist=res&&res.info&&(res.info.stereo||res.info.proj);if(!beslist)analyzeVisual(v,tr,hits);}).catch(function(e){var c=tr.querySelector('.meta');if(c)c.textContent='metadata fout: '+e.message;});} v.currentTime=Math.min(1,(d||2)/2);
    v.onseeked=()=>{try{const c=document.createElement('canvas');c.width=240;c.height=Math.max(1,240*h/w);c.getContext('2d').drawImage(v,0,0,c.width,c.height);const im=document.createElement('img');im.className='thumb';im.src=c.toDataURL('image/jpeg',.7);tr.querySelector('.thumbcell').appendChild(im)}catch(e){}};
  };
  v.onerror=()=>{tr.cells[2].innerHTML='<span class="warn">Browser kan deze codec/container niet lezen ('+fmtSize(f.size)+'). Bestandstype wel herkend.</span>';tr.cells[2].colSpan=9};
