@@ -16,7 +16,7 @@ button{background:#0284c7;color:#fff;border:0;border-radius:8px;padding:9px 14px
 small{color:#9ca3af}
 </style></head><body>
 <h1>🎬 Video Format Analyzer</h1>
-<div class="sub">Sleep videobestanden hierheen. Versie 8, met metadata voor MP4, MOV en WebM. Alles blijft lokaal op je eigen apparaat.</div>
+<div class="sub">Sleep videobestanden hierheen. Versie 9, met metadata voor MP4, MOV en WebM. Alles blijft lokaal op je eigen apparaat.</div>
 <button id="install">⬇ Installeren als app</button>
 <div id="drop">📂 Klik of sleep bestanden hierheen<br><small>.mp4 .webm .mov .mkv .avi .m4v .mpg .mpeg .ts .mts .m2ts .wmv .flv .3gp .ogv</small></div>
 <input type="file" id="file" multiple hidden accept="video/*,.mkv,.avi,.ts,.mts,.m2ts,.wmv,.flv,.mpg,.mpeg,.3gp,.ogv,.webm">
@@ -42,11 +42,37 @@ const FORMATS=[
 ["3D VR360 OU 8K","3D","1:1",[[7680,7680],[8192,8192]],"7680 x 3840 / 8192 x 4096","H.265 100-150+ / 140-200+ Mbps","4K per oog in 360 graden"]];
 function gcd(a,b){return b?gcd(b,a%b):a}
 function ratio(w,h){const g=gcd(w,h);return (w/g)+":"+(h/g)}
-function classify(w,h){let hits=FORMATS.filter(f=>f[3].some(r=>r[0]===w&&r[1]===h));
- if(hits.length)return hits;
- // dichtstbijzijnde op verhouding + breedte
- let best=null,bd=1e18;FORMATS.forEach(f=>f[3].forEach(r=>{let d=Math.abs(Math.log(w/r[0]))+Math.abs(Math.log((w/h)/(r[0]/r[1])))*2;if(d<bd){bd=d;best=f}}));
- return best?[Object.assign([],best,{approx:true})]:[]}
+function classify(w,h){
+  var exact=FORMATS.filter(function(f){return f[3].some(function(r){return r[0]===w&&r[1]===h;});});
+  if(exact.length)return exact;
+  // Geen exacte match: neem per formaatfamilie met dezelfde beeldverhouding
+  // het dichtstbijzijnde formaat, zodat 2D én 3D kandidaat blijven.
+  var ratio=w/h, families={};
+  FORMATS.forEach(function(f){
+    var fr=f[3][0][0]/f[3][0][1];
+    if(Math.abs(fr-ratio)/ratio>0.02)return;
+    var fam=f[0].replace(/\s+(FHD|UHD\s*)?[0-9.]+K$/,'').replace(/\s+FHD$/,'');
+    var dist=Math.abs(Math.log(w/f[3][0][0]));
+    if(!families[fam]||dist<families[fam].dist)families[fam]={f:f,dist:dist};
+  });
+  var out=Object.keys(families).map(function(k){
+    var f=families[k].f.slice();
+    f.approx=true;
+    f[0]='≈ '+f[0]+' (werkelijk '+w+' x '+h+')';
+    if(f[0].indexOf('VR180')>=0||f[0].indexOf('SBS')>=0)f[4]=(w/2)+' x '+h;
+    else if(f[0].indexOf('VR360 OU')>=0)f[4]=w+' x '+(h/2);
+    return f;
+  });
+  if(out.length)return out.sort(function(a,b){return a[0]<b[0]?-1:1;});
+  var best=null,bd=1e18;
+  FORMATS.forEach(function(f){f[3].forEach(function(r){
+    var d=Math.abs(Math.log(w/r[0]))+Math.abs(Math.log(ratio/(r[0]/r[1])))*2;
+    if(d<bd){bd=d;best=f;}
+  });});
+  if(!best)return [];
+  var b=best.slice();b.approx=true;b[0]='≈ '+b[0]+' (werkelijk '+w+' x '+h+')';
+  return [b];
+}
 const drop=document.getElementById('drop'),input=document.getElementById('file'),rows=document.getElementById('rows');
 drop.onclick=()=>input.click();
 ['dragover','dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.toggle('over',ev==='dragover');if(ev==='drop')handle(e.dataTransfer.files)}));
@@ -209,7 +235,7 @@ function handle(files){[...files].forEach(f=>{
  v.onloadedmetadata=()=>{const w=v.videoWidth,h=v.videoHeight,d=v.duration;
    const br=d? (f.size*8/d/1e6).toFixed(1)+' Mbps':'?';
    const hits=classify(w,h);
-   const names=hits.map(x=>(x.approx?'≈ ':'')+x[0]).join('<br>')||'Onbekend';
+   const names=hits.map(x=>x[0]).join('<br>')||'Onbekend';
    const eyes=[...new Set(hits.map(x=>x[4]))].join('<br>');
    const adv=hits.map(x=>x[5]+'<br><small>'+x[6]+'</small>').join('<hr>');
    const amb=hits.length>1?'<br><span class="warn">⚠ Meerdere formaten hebben deze resolutie; 2D/3D is aan resolutie alleen niet te zien.</span>':'';
