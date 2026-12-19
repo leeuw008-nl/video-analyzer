@@ -16,7 +16,7 @@ button{background:#0284c7;color:#fff;border:0;border-radius:8px;padding:9px 14px
 small{color:#9ca3af}
 </style></head><body>
 <h1>🎬 Video Format Analyzer</h1>
-<div class="sub">Sleep videobestanden hierheen. Versie 13, met metadata voor MP4, MOV en WebM. Alles blijft lokaal op je eigen apparaat.</div>
+<div class="sub">Sleep videobestanden hierheen. Versie 14, met metadata voor MP4, MOV en WebM. Alles blijft lokaal op je eigen apparaat.</div>
 <button id="install">⬇ Installeren als app</button>
 <div id="drop">📂 Klik of sleep bestanden hierheen<br><small>.mp4 .webm .mov .mkv .avi .m4v .mpg .mpeg .ts .mts .m2ts .wmv .flv .3gp .ogv</small></div>
 <input type="file" id="file" multiple hidden accept="video/*,.mkv,.avi,.ts,.mts,.m2ts,.wmv,.flv,.mpg,.mpeg,.3gp,.ogv,.webm">
@@ -47,10 +47,7 @@ function gcd(a,b){return b?gcd(b,a%b):a}
 function ratio(w,h){const g=gcd(w,h);return (w/g)+":"+(h/g)}
 function classify(w,h){
   var exact=FORMATS.filter(function(f){return f[3].some(function(r){return r[0]===w&&r[1]===h;});});
-  if(exact.length)return exact.map(function(f0){var f=f0.slice();
-    if(f[0].indexOf('VR180')>=0||f[0].indexOf('SBS')>=0)f[4]=(w/2)+' x '+h;
-    else if(f[0].indexOf('VR360 OU')>=0)f[4]=w+' x '+(h/2);
-    return f;});
+  if(exact.length)return exact;
   // Geen exacte match: neem per formaatfamilie met dezelfde beeldverhouding
   // het dichtstbijzijnde formaat, zodat 2D én 3D kandidaat blijven.
   var ratio=w/h, families={};
@@ -227,7 +224,7 @@ async function analyzeVisual(v,tr,hits){
   var sbsN=sd>0?sbs/sd:1, ouN=sd>0?ou/sd:1;
   var sim=function(n){return Math.max(0,Math.round((1-n/1.4)*100))+'%';};
   var info={proj:'',stereo:''}, uitleg='';
-  if(sbsN<0.38&&gradN<0.60){info.stereo='side-by-side (beeldanalyse)';
+  if(sbsN<0.22||(sbsN<0.38&&gradN<0.75)){info.stereo='side-by-side (beeldanalyse)';
     uitleg='linker- en rechterhelft zijn '+sim(sbsN)+' gelijk (randen '+(Math.round((1-gradN/1.4)*100))+'%)';}
   else if(ouN<0.38){info.stereo='over-under (beeldanalyse)';uitleg='boven- en onderhelft zijn '+sim(ouN)+' gelijk';}
   else if(sbsN>0.62||gradN>1.0||(sbsN>0.40&&gradN>0.68)){info.stereo='mono (beeldanalyse)';

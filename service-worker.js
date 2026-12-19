@@ -1,4 +1,4 @@
-const C='video-analyzer-v13';
+const C='video-analyzer-v14';
 const F=['./','./index.html','./manifest.json','./icons/icon-192.png','./icons/icon-512.png'];
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(C).then(c=>c.addAll(F)).then(()=>self.skipWaiting()));
