@@ -16,7 +16,7 @@ button{background:#0284c7;color:#fff;border:0;border-radius:8px;padding:9px 14px
 small{color:#9ca3af}
 </style></head><body>
 <h1>🎬 Video Format Analyzer</h1>
-<div class="sub">Sleep videobestanden hierheen. Versie 12, met metadata voor MP4, MOV en WebM. Alles blijft lokaal op je eigen apparaat.</div>
+<div class="sub">Sleep videobestanden hierheen. Versie 13, met metadata voor MP4, MOV en WebM. Alles blijft lokaal op je eigen apparaat.</div>
 <button id="install">⬇ Installeren als app</button>
 <div id="drop">📂 Klik of sleep bestanden hierheen<br><small>.mp4 .webm .mov .mkv .avi .m4v .mpg .mpeg .ts .mts .m2ts .wmv .flv .3gp .ogv</small></div>
 <input type="file" id="file" multiple hidden accept="video/*,.mkv,.avi,.ts,.mts,.m2ts,.wmv,.flv,.mpg,.mpeg,.3gp,.ogv,.webm">
@@ -37,6 +37,9 @@ const FORMATS=[
 ["3D VR180 5.7K","3D","2:1",[[5760,2880]],"2880 x 2880","H.265 65-95 / 90-130 Mbps","Balans grootte/scherpte"],
 ["3D VR180 6K","3D","2:1",[[6000,3000]],"3000 x 3000","H.265 70-105 / 100-145 Mbps","Canon RF 5.2mm Dual Fisheye"],
 ["3D VR180 8K","3D","2:1",[[7680,3840],[8192,4096]],"3840 x 3840 / 4096 x 4096","H.265 90-140 / 120-180 Mbps","4K per oog VR180"],
+["3D VR360 SBS 4K","3D","4:1",[[7680,1920],[8192,2048]],"3840 x 1920 / 4096 x 2048","H.264 75-110 / 110-150 · H.265 50-80 / 75-115 Mbps","Side-by-Side (LR) 360 3D"],
+["3D VR360 SBS 5.7K","3D","4:1",[[11520,2880]],"5760 x 2880","H.265 80-120 / 115-165 Mbps","Side-by-Side (LR) 360 3D"],
+["3D VR360 SBS 8K","3D","4:1",[[15360,3840],[16384,4096]],"7680 x 3840 / 8192 x 4096","H.265 100-150+ / 140-200+ Mbps","Side-by-Side (LR) 360 3D"],
 ["3D VR360 OU 4K","3D","1:1",[[3840,3840],[4096,4096]],"3840 x 1920 / 4096 x 2048","H.264 75-110 / 110-150 · H.265 50-80 / 75-115 Mbps","Over-Under 360 3D"],
 ["3D VR360 OU 6K","3D","1:1",[[5760,5760],[6144,6144]],"5760 x 2880 / 6144 x 3072","H.265 80-120 / 115-165 Mbps","Over-Under, betere scherpte"],
 ["3D VR360 OU 8K","3D","1:1",[[7680,7680],[8192,8192]],"7680 x 3840 / 8192 x 4096","H.265 100-150+ / 140-200+ Mbps","4K per oog in 360 graden"]];
@@ -44,7 +47,10 @@ function gcd(a,b){return b?gcd(b,a%b):a}
 function ratio(w,h){const g=gcd(w,h);return (w/g)+":"+(h/g)}
 function classify(w,h){
   var exact=FORMATS.filter(function(f){return f[3].some(function(r){return r[0]===w&&r[1]===h;});});
-  if(exact.length)return exact;
+  if(exact.length)return exact.map(function(f0){var f=f0.slice();
+    if(f[0].indexOf('VR180')>=0||f[0].indexOf('SBS')>=0)f[4]=(w/2)+' x '+h;
+    else if(f[0].indexOf('VR360 OU')>=0)f[4]=w+' x '+(h/2);
+    return f;});
   // Geen exacte match: neem per formaatfamilie met dezelfde beeldverhouding
   // het dichtstbijzijnde formaat, zodat 2D én 3D kandidaat blijven.
   var ratio=w/h, families={};
@@ -71,6 +77,8 @@ function classify(w,h){
   });});
   if(!best)return [];
   var b=best.slice();b.approx=true;b[0]='≈ '+b[0]+' (werkelijk '+w+' x '+h+')';
+  if(b[0].indexOf('VR180')>=0||b[0].indexOf('SBS')>=0)b[4]=(w/2)+' x '+h;
+  else if(b[0].indexOf('VR360 OU')>=0)b[4]=w+' x '+(h/2);
   return [b];
 }
 const drop=document.getElementById('drop'),input=document.getElementById('file'),rows=document.getElementById('rows');
@@ -243,7 +251,7 @@ function handle(files){[...files].forEach(f=>{
  rows.prepend(tr);
  const url=URL.createObjectURL(f),v=document.createElement('video');v.muted=true;v.preload='metadata';v.src=url;
  v.onloadedmetadata=()=>{const w=v.videoWidth,h=v.videoHeight,d=v.duration;
-   const br=d? (f.size*8/d/1e6).toFixed(1)+' Mbps':'?';
+   const br=(d&&isFinite(d))? (f.size*8/d/1e6).toFixed(1)+' Mbps':'?';
    const hits=classify(w,h);
    const names=hits.map(x=>x[0]).join('<br>')||'Onbekend';
    const eyes=[...new Set(hits.map(x=>x[4]))].join('<br>');
@@ -251,7 +259,8 @@ function handle(files){[...files].forEach(f=>{
    const amb=hits.length>1?'<br><span class="warn">⚠ Meerdere formaten hebben deze resolutie; 2D/3D is aan resolutie alleen niet te zien.</span>':'';
    tr.innerHTML='<td class="thumbcell"></td><td><b></b><br><small></small></td><td>'+w+' x '+h+'</td><td>'+ratio(w,h)+'<br><small>'+(w/h).toFixed(3)+'</small></td><td class="ok">'+names+amb+'</td><td>'+eyes+'</td><td>'+fmtDur(d)+'</td><td>'+fmtSize(f.size)+'</td><td>'+br+'</td><td>'+adv+'</td><td class="meta">metadata laden...</td>';
    tr.querySelector('b').textContent=f.name;tr.querySelector('small').textContent='.'+(f.name.split('.').pop()||'').toLowerCase();
-   if(window.analyzeMetadata){analyzeMetadata(f).then(function(res){var c=tr.querySelector('.meta');var m=(res&&res.html)?res.html:res; if(c)c.innerHTML=m;if(res&&res.info)applyConclusion(tr,hits,res.info);var beslist=res&&res.info&&(res.info.stereo||res.info.proj);if(!beslist)analyzeVisual(v,tr,hits);}).catch(function(e){var c=tr.querySelector('.meta');if(c)c.textContent='metadata fout: '+e.message;});} v.currentTime=Math.min(1,(d||2)/2);
+   if(window.analyzeMetadata){analyzeMetadata(f).then(function(res){var c=tr.querySelector('.meta');var m=(res&&res.html)?res.html:res; if(c)c.innerHTML=m;if(res&&res.info)applyConclusion(tr,hits,res.info);var beslist=res&&res.info&&(res.info.stereo||res.info.proj);if(!beslist)analyzeVisual(v,tr,hits);}).catch(function(e){var c=tr.querySelector('.meta');if(c)c.textContent='metadata fout: '+e.message;});} if(isFinite(d)){v.currentTime=Math.min(1,(d||2)/2);}
+   else{v.ondurationchange=function(){if(isFinite(v.duration)){tr.cells[6].textContent=fmtDur(v.duration);tr.cells[8].textContent=(f.size*8/v.duration/1e6).toFixed(1)+' Mbps';v.ondurationchange=null;v.currentTime=1;}};v.currentTime=1e7;}
    v.onseeked=()=>{try{const c=document.createElement('canvas');c.width=240;c.height=Math.max(1,240*h/w);c.getContext('2d').drawImage(v,0,0,c.width,c.height);const im=document.createElement('img');im.className='thumb';im.src=c.toDataURL('image/jpeg',.7);tr.querySelector('.thumbcell').appendChild(im)}catch(e){}};
  };
  v.onerror=()=>{tr.cells[2].innerHTML='<span class="warn">Browser kan deze codec/container niet lezen ('+fmtSize(f.size)+'). Bestandstype wel herkend.</span>';tr.cells[2].colSpan=9};
@@ -306,7 +315,7 @@ window.analyzeMetadata = async function(f){
         else if(id.val===0x7671)out['Projectie']=(['rectangular (plat)','equirectangular (360)','cubemap','mesh'])[uint()]||uint();
         else if(id.val===0xB5 && ctx)ctx.sr=Math.round(flt());
         else if(id.val===0x9F && ctx)ctx.ch=uint();
-        else if(id.val===0x55BA)out['Bitdiepte']=uint()+' bit';
+        else if(id.val===0x55B9){var bd=uint();if(bd===8||bd===10||bd===12)out['Bitdiepte']=bd+' bit';}
         else if(id.val===0x2383E3 && ctx && uint())ctx.fps=Math.round(1e9/uint()*100)/100;
         if(MASTER[id.val]){
           var child=ctx;
