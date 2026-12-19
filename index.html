@@ -16,7 +16,7 @@ button{background:#0284c7;color:#fff;border:0;border-radius:8px;padding:9px 14px
 small{color:#9ca3af}
 </style></head><body>
 <h1>🎬 Video Format Analyzer</h1>
-<div class="sub">Sleep videobestanden hierheen. Versie 9, met metadata voor MP4, MOV en WebM. Alles blijft lokaal op je eigen apparaat.</div>
+<div class="sub">Sleep videobestanden hierheen. Versie 10, met metadata voor MP4, MOV en WebM. Alles blijft lokaal op je eigen apparaat.</div>
 <button id="install">⬇ Installeren als app</button>
 <div id="drop">📂 Klik of sleep bestanden hierheen<br><small>.mp4 .webm .mov .mkv .avi .m4v .mpg .mpeg .ts .mts .m2ts .wmv .flv .3gp .ogv</small></div>
 <input type="file" id="file" multiple hidden accept="video/*,.mkv,.avi,.ts,.mts,.m2ts,.wmv,.flv,.mpg,.mpeg,.3gp,.ogv,.webm">
@@ -134,7 +134,7 @@ function drawThumb(v,tr){
 
 // --- Beeldanalyse: linker- vs rechterhelft (SBS) en boven- vs onderhelft (OU) ---
 function frameScores(v){
-  var W=256,H=Math.max(2,Math.round(256*v.videoHeight/v.videoWidth));
+  var W=512,H=Math.max(2,Math.round(512*v.videoHeight/v.videoWidth));
   var c=document.createElement('canvas');c.width=W;c.height=H;
   var ctx=c.getContext('2d',{willReadFrequently:true});
   ctx.drawImage(v,0,0,W,H);
@@ -156,7 +156,7 @@ function frameScores(v){
     }
     return n?sum/n:1;
   }
-  var bestSBS=1;for(var s=-6;s<=6;s++)bestSBS=Math.min(bestSBS,diffSBS(s));
+  var bestSBS=1;for(var s=-12;s<=12;s++)bestSBS=Math.min(bestSBS,diffSBS(s));
   var bestOU=1;for(var s2=-4;s2<=4;s2++)bestOU=Math.min(bestOU,diffOU(s2));
   // naad: linkerrand vs rechterrand (bij 360 sluit het beeld rondom aan)
   var seam=0,n2=0;
@@ -174,7 +174,7 @@ function frameScores(v){
     for(var y=Math.max(2,Math.floor(H*0.25));y<H*0.75;y+=2)for(var x=8;x<hw-8;x+=2){var x2=x+hw+shift;if(x2<2||x2>=W-2)continue;
       sum+=Math.abs(grad(x,y)-grad(x2,y));n++;}
     return n?sum/n:1;}
-  var bestGrad=1;for(var sg=-6;sg<=6;sg++)bestGrad=Math.min(bestGrad,diffGradSBS(sg));
+  var bestGrad=1;for(var sg=-12;sg<=12;sg++)bestGrad=Math.min(bestGrad,diffGradSBS(sg));
   var gmean=0,gn=0;
   for(var gy=2;gy<H-2;gy+=2)for(var gx=2;gx<W-2;gx+=2){gmean+=grad(gx,gy);gn++;}
   gmean=gn?gmean/gn:0;
@@ -193,18 +193,22 @@ async function analyzeVisual(v,tr,hits){
   var has3D=hits.some(function(x){return x[0].indexOf('3D')===0;});
   if(!has2D||!has3D)return;
   var dur=isFinite(v.duration)?v.duration:0;
-  var times=dur>3?[dur*0.15,dur*0.5,dur*0.85]:[0.5];
+  var times=dur>3?[dur*0.1,dur*0.3,dur*0.5,dur*0.7,dur*0.9]:[0.5];
   var scores=[];
   for(var i=0;i<times.length;i++){
     await seekTo(v,times[i]);
     await new Promise(function(r){setTimeout(r,120);});
     try{var sc=frameScores(v);
-      if(sc.sd>0.03)scores.push(sc);
-      if(sc.mean>0.04&&sc.sd>0.03)drawThumb(v,tr);
+      if(sc.sd>0.006)scores.push(sc);
+      if(sc.mean>0.04&&sc.sd>0.006)drawThumb(v,tr);
     }catch(e){}
   }
   drawThumb(v,tr);
-  if(!scores.length)return;
+  if(!scores.length){
+    cell.innerHTML=hits.map(function(x){return x[0]}).join('<br>')+
+      '<br><span class="warn">⚠ Beeldanalyse: geen bruikbaar beeld gevonden (te egaal of te donker). Metadata gaf ook geen uitsluitsel.</span>';
+    return;
+  }
   function avg(k){return scores.reduce(function(a,s){return a+s[k];},0)/scores.length;}
   var sbs=avg('sbs'),ou=avg('ou'),seam=avg('seam'),sd=avg('sd');
   var gradN=avg('gmean')>0?avg('grad')/avg('gmean'):1;
