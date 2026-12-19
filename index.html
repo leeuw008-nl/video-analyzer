@@ -16,11 +16,11 @@ button{background:#0284c7;color:#fff;border:0;border-radius:8px;padding:9px 14px
 small{color:#9ca3af}
 </style></head><body>
 <h1>🎬 Video Format Analyzer</h1>
-<div class="sub">Sleep videobestanden hierheen. Alles blijft lokaal op je eigen apparaat.</div>
+<div class="sub">Sleep videobestanden hierheen. Versie 2, met metadata voor MP4, MOV en WebM. Alles blijft lokaal op je eigen apparaat.</div>
 <button id="install">⬇ Installeren als app</button>
 <div id="drop">📂 Klik of sleep bestanden hierheen<br><small>.mp4 .webm .mov .mkv .avi .m4v .mpg .mpeg .ts .mts .m2ts .wmv .flv .3gp .ogv</small></div>
 <input type="file" id="file" multiple hidden accept="video/*,.mkv,.avi,.ts,.mts,.m2ts,.wmv,.flv,.mpg,.mpeg,.3gp,.ogv,.webm">
-<table><thead><tr><th>Voorbeeld</th><th>Bestand</th><th>Resolutie</th><th>Verhouding</th><th>Herkend formaat</th><th>Per oog</th><th>Duur</th><th>Grootte</th><th>Bitrate</th><th>Advies uit tabel</th></tr></thead>
+<table><thead><tr><th>Voorbeeld</th><th>Bestand</th><th>Resolutie</th><th>Verhouding</th><th>Herkend formaat</th><th>Per oog</th><th>Duur</th><th>Grootte</th><th>Bitrate</th><th>Advies uit tabel</th><th>Metadata</th></tr></thead>
 <tbody id="rows"></tbody></table>
 <script>
 const FORMATS=[
@@ -54,7 +54,7 @@ input.onchange=()=>handle(input.files);
 function fmtSize(b){return b>1e9?(b/1e9).toFixed(2)+' GB':(b/1e6).toFixed(1)+' MB'}
 function fmtDur(s){if(!isFinite(s))return '?';s=Math.round(s);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
 function handle(files){[...files].forEach(f=>{
- const tr=document.createElement('tr');tr.innerHTML='<td>⏳</td><td><b></b><br><small></small></td><td colspan="8">Analyseren…</td>';
+ const tr=document.createElement('tr');tr.innerHTML='<td>⏳</td><td><b></b><br><small></small></td><td colspan="9">Analyseren…</td>';
  tr.querySelector('b').textContent=f.name;tr.querySelector('small').textContent='.'+(f.name.split('.').pop()||'').toLowerCase();
  rows.prepend(tr);
  const url=URL.createObjectURL(f),v=document.createElement('video');v.muted=true;v.preload='metadata';v.src=url;
@@ -65,14 +65,157 @@ function handle(files){[...files].forEach(f=>{
    const eyes=[...new Set(hits.map(x=>x[4]))].join('<br>');
    const adv=hits.map(x=>x[5]+'<br><small>'+x[6]+'</small>').join('<hr>');
    const amb=hits.length>1?'<br><span class="warn">⚠ Meerdere formaten hebben deze resolutie; 2D/3D is aan resolutie alleen niet te zien.</span>':'';
-   tr.innerHTML='<td class="thumbcell"></td><td><b></b><br><small></small></td><td>'+w+' x '+h+'</td><td>'+ratio(w,h)+'<br><small>'+(w/h).toFixed(3)+'</small></td><td class="ok">'+names+amb+'</td><td>'+eyes+'</td><td>'+fmtDur(d)+'</td><td>'+fmtSize(f.size)+'</td><td>'+br+'</td><td>'+adv+'</td>';
+   tr.innerHTML='<td class="thumbcell"></td><td><b></b><br><small></small></td><td>'+w+' x '+h+'</td><td>'+ratio(w,h)+'<br><small>'+(w/h).toFixed(3)+'</small></td><td class="ok">'+names+amb+'</td><td>'+eyes+'</td><td>'+fmtDur(d)+'</td><td>'+fmtSize(f.size)+'</td><td>'+br+'</td><td>'+adv+'</td><td class="meta">⏳ metadata…</td>';
    tr.querySelector('b').textContent=f.name;tr.querySelector('small').textContent='.'+(f.name.split('.').pop()||'').toLowerCase();
-   v.currentTime=Math.min(1,(d||2)/2);
+   analyzeMetadata(f).then(m=>{const c=tr.querySelector('.meta');if(c)c.innerHTML=m;const vr=tr.querySelector('.vrmeta');}); v.currentTime=Math.min(1,(d||2)/2);
    v.onseeked=()=>{try{const c=document.createElement('canvas');c.width=240;c.height=Math.max(1,240*h/w);c.getContext('2d').drawImage(v,0,0,c.width,c.height);const im=document.createElement('img');im.className='thumb';im.src=c.toDataURL('image/jpeg',.7);tr.querySelector('.thumbcell').appendChild(im)}catch(e){}};
  };
- v.onerror=()=>{tr.cells[2].innerHTML='<span class="warn">Browser kan deze codec/container niet lezen ('+fmtSize(f.size)+'). Bestandstype wel herkend.</span>';tr.cells[2].colSpan=8};
+ v.onerror=()=>{tr.cells[2].innerHTML='<span class="warn">Browser kan deze codec/container niet lezen ('+fmtSize(f.size)+'). Bestandstype wel herkend.</span>';tr.cells[2].colSpan=9};
 })}
 let deferred;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferred=e;document.getElementById('install').style.display='inline-block'});
 document.getElementById('install').onclick=async()=>{if(deferred){deferred.prompt();await deferred.userChoice;deferred=null}};
 if('serviceWorker' in navigator)navigator.serviceWorker.register('service-worker.js');
+
+// ---------- Metadata v2: MP4/MOV (boxes) + WebM (EBML) ----------
+async function readParts(f){
+  const HEAD=16*1024*1024, TAIL=64*1024*1024, parts=[];
+  parts.push(new Uint8Array(await f.slice(0,Math.min(f.size,HEAD)).arrayBuffer()));
+  if(f.size>HEAD) parts.push(new Uint8Array(await f.slice(Math.max(HEAD,f.size-TAIL)).arrayBuffer()));
+  return parts;
+}
+function latin1(u8){let s='';for(let i=0;i<u8.length;i+=8192)s+=String.fromCharCode.apply(null,u8.subarray(i,i+8192));return s}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function rows(obj){const k=Object.keys(obj).filter(x=>obj[x]!==''&&obj[x]!=null);return k.length?k.map(x=>'<b>'+esc(x)+':</b> '+esc(obj[x])).join('<br>'):'<small>geen metadata gevonden</small>'}
+
+async function analyzeMetadata(f){
+  try{
+    const ext=(f.name.split('.').pop()||'').toLowerCase();
+    const parts=await readParts(f);
+    if(ext==='webm'||ext==='mkv') return '<details open><summary>Metadata (WebM/EBML)</summary>'+rows(parseEBML(parts[0]))+'</details>';
+    if(['mp4','mov','m4v','3gp'].includes(ext)) return '<details open><summary>Metadata (MP4/MOV)</summary>'+rows(parseMP4(parts))+'</details>';
+    return '<small>metadata: container niet ondersteund</small>';
+  }catch(e){return '<small>metadata lezen mislukt: '+esc(e.message)+'</small>'}
+}
+
+function parseMP4(parts){
+  const out={}, codecs=[], handlers=[];
+  let timescale=null, mdTimescale=null, sttsDelta=null, creation=null;
+  const CODEC={avc1:'H.264',avc3:'H.264',hev1:'H.265/HEVC',hvc1:'H.265/HEVC',av01:'AV1',vp09:'VP9',vp08:'VP8',mp4v:'MPEG-4',apch:'ProRes 422 HQ',apcn:'ProRes 422',apcs:'ProRes 422 LT',apco:'ProRes 422 Proxy',ap4h:'ProRes 4444',mp4a:'AAC',ac3:'AC-3','ec-3':'E-AC-3',Opus:'Opus',sowt:'PCM',twos:'PCM',in24:'PCM 24-bit',lpcm:'PCM'};
+  for(const u8 of parts){
+    const dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);
+    const txt=latin1(u8);
+    // XMP / GSpherical tekst
+    const grab=(re,label)=>{const m=txt.match(re);if(m&&!out[label])out[label]=m[1].trim()};
+    grab(/ProjectionType[">:\s]+([A-Za-z0-9_-]+)/,'Projectie (XMP)');
+    grab(/StereoMode[">:\s]+([A-Za-z0-9_-]+)/,'Stereo (XMP)');
+    grab(/Spherical[^>]*>(true|false)/i,'Spherical (XMP)');
+    grab(/Stitched[^>]*>(true|false)/i,'Stitched (XMP)');
+    grab(/StitchingSoftware[">:\s]+([^<"]+)/,'Stitching software');
+    grab(/SourceCount[">:\s]+([0-9]+)/,'Aantal bronnen');
+    grab(/InitialViewHeadingDegrees[">:\s]+([0-9.-]+)/,'Start-heading');
+    // box-signaturen scannen
+    for(let i=4;i+8<u8.length;i++){
+      const type=txt.substr(i,4);
+      if(!['ftyp','mvhd','mdhd','hdlr','stsd','stts','colr','st3d','©too','©day','©xyz','©mak','©mod','©enc','uuid','svhd'].includes(type))continue;
+      const size=dv.getUint32(i-4); if(size<8||size>200*1024*1024)continue;
+      const c=i+4; // inhoud
+      try{
+        if(type==='ftyp'&&!out['Container'])out['Container']='MP4/MOV, merk '+txt.substr(c,4).trim();
+        if(type==='mvhd'&&!creation){const ver=u8[c];const secs=ver===1?Number(dv.getBigUint64(c+4)):dv.getUint32(c+4);
+          if(secs>0){creation=new Date((secs-2082844800)*1000);out['Aanmaakdatum']=creation.toLocaleString('nl-NL')}}
+        if(type==='mdhd'){const ver=u8[c];mdTimescale=ver===1?dv.getUint32(c+20):dv.getUint32(c+12);
+          const lang=dv.getUint16(ver===1?c+32:c+20);const l=[(lang>>10)&31,(lang>>5)&31,lang&31].map(x=>String.fromCharCode(x+0x60)).join('');
+          if(l!=='und'&&!out['Taal'])out['Taal']=l;}
+        if(type==='hdlr'){const h=txt.substr(c+8,4);if(['vide','soun','hint','meta','text'].includes(h))handlers.push({vide:'beeld',soun:'geluid',text:'tekst',meta:'metadata',hint:'hint'}[h])}
+        if(type==='stsd'){const n=dv.getUint32(c+4);let o=c+8;
+          for(let k=0;k<Math.min(n,4)&&o+8<u8.length;k++){const es=dv.getUint32(o);const code=txt.substr(o+4,4);
+            if(es>=8&&/^[ -~]{4}$/.test(code))codecs.push((CODEC[code]||code)+' ('+code+')');
+            // audio kanalen/samplefreq in mp4a entry
+            if(code==='mp4a'&&o+36<u8.length){const ch=dv.getUint16(o+24),sr=dv.getUint32(o+32)>>16;
+              if(ch&&sr)out['Geluid']=ch+' kanalen, '+sr+' Hz';}
+            if(es<8)break;o+=es;}}
+        if(type==='stts'&&!sttsDelta){const n=dv.getUint32(c+4);if(n>0)sttsDelta=dv.getUint32(c+12)}
+        if(type==='colr'&&!out['Kleur']){const ct=txt.substr(c,4);
+          if(ct==='nclc'||ct==='prof')out['Kleur']='primaries '+dv.getUint16(c+4)+', transfer '+dv.getUint16(c+6)+', matrix '+dv.getUint16(c+8)+(dv.getUint16(c+4)===9?' (BT.2020)':dv.getUint16(c+4)===1?' (BT.709)':'');
+          else out['Kleur']=ct;}
+        if(type==='st3d'){const mode=u8[c+4];out['Stereo (st3d)']=['mono','over-under (top-bottom)','side-by-side (left-right)'][mode]||('modus '+mode)}
+        if(type==='svhd')out['Projectie']='spherical (sv3d/svhd aanwezig)';
+        if(type==='uuid'&&txt.substr(c,60).includes('spherical'))out['Projectie']='spherical (uuid)';
+        if(['©too','©enc'].includes(type)&&!out['Encoder']){const len=dv.getUint16(c+8);out['Encoder']=txt.substr(c+10,Math.min(len,80)).replace(/\0/g,'')}
+        if(type==='©day'&&!out['Opnamedatum']){const len=dv.getUint16(c+8);out['Opnamedatum']=txt.substr(c+10,Math.min(len,40)).replace(/\0/g,'')}
+        if(type==='©xyz'&&!out['GPS']){const len=dv.getUint16(c+8);out['GPS']=txt.substr(c+10,Math.min(len,60)).replace(/\0/g,'')}
+        if(type==='©mak'&&!out['Camera merk']){const len=dv.getUint16(c+8);out['Camera merk']=txt.substr(c+10,Math.min(len,60)).replace(/\0/g,'')}
+        if(type==='©mod'&&!out['Camera model']){const len=dv.getUint16(c+8);out['Camera model']=txt.substr(c+10,Math.min(len,60)).replace(/\0/g,'')}
+      }catch(e){}
+    }
+  }
+  if(codecs.length)out['Codec(s)']=[...new Set(codecs)].join(', ');
+  if(handlers.length)out['Sporen']=[...new Set(handlers)].join(', ')+' ('+handlers.length+')';
+  if(mdTimescale&&sttsDelta){const fps=mdTimescale/sttsDelta;if(fps>1&&fps<1000)out['Framerate']=(Math.round(fps*100)/100)+' fps'}
+  // conclusie VR
+  const stereo=out['Stereo (st3d)']||out['Stereo (XMP)']||'';
+  const proj=out['Projectie (XMP)']||out['Projectie']||'';
+  if(proj||stereo)out['➜ Conclusie']=(/equirect/i.test(proj)?'360° equirectangular':proj||'projectie onbekend')+', '+(stereo||'stereo onbekend');
+  return out;
+}
+
+// --- EBML (WebM/MKV) ---
+function parseEBML(u8){
+  const out={};let pos=0;const dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);
+  let timeScale=1000000,duration=null;const tracks=[];
+  function vint(p,keepMarker){if(p>=u8.length)return null;let b=u8[p],len=1,mask=0x80;
+    while(len<=8&&!(b&mask)){len++;mask>>=1} if(len>8)return null;
+    let val=keepMarker?0:(b&(mask-1));
+    if(keepMarker){val=b;for(let i=1;i<len;i++)val=val*256+u8[p+i];}
+    else for(let i=1;i<len;i++)val=val*256+u8[p+i];
+    const unknown=!keepMarker&&val===Math.pow(2,7*len)-1;
+    return{val,len,unknown};}
+  const MASTER=new Set([0x1A45DFA3,0x18538067,0x114D9B74,0x1549A966,0x1654AE6B,0xAE,0xE0,0xE1,0xB9,0x7670,0x55B0,0x1254C367,0x7373,0x61A7,0x6264,0x63C0,0x1C53BB6B,0x1941A469]);
+  function walk(start,end,depth,ctx){
+    let p=start;
+    while(p<end-2&&depth<8){
+      const id=vint(p,true);if(!id)break;p+=id.len;
+      const sz=vint(p,false);if(!sz)break;p+=sz.len;
+      const size=sz.unknown?(end-p):sz.val; if(size<0||p+size>u8.length+8)break;
+      const s=p,e=Math.min(p+size,end);
+      const str=()=>latin1(u8.subarray(s,e)).replace(/\0/g,'');
+      const uint=()=>{let v=0;for(let i=s;i<e;i++)v=v*256+u8[i];return v};
+      const flt=()=>size===4?dv.getFloat32(s):size===8?dv.getFloat64(s):0;
+      switch(id.val){
+        case 0x4282:out['Container']=str();break;
+        case 0x4D80:out['Muxing app']=str();break;
+        case 0x5741:out['Encoder / writing app']=str();break;
+        case 0x2AD7B1:timeScale=uint();break;
+        case 0x4489:duration=flt();break;
+        case 0x4461:{const ns=Number(dv.getBigInt64(s));out['Aanmaakdatum']=new Date(Date.UTC(2001,0,1)+ns/1e6).toLocaleString('nl-NL');break}
+        case 0x83:if(ctx)ctx.type={1:'beeld',2:'geluid',17:'tekst'}[uint()]||uint();break;
+        case 0x86:if(ctx)ctx.codec=str();break;
+        case 0xB0:if(ctx)ctx.w=uint();break;
+        case 0xBA:if(ctx)ctx.h=uint();break;
+        case 0x53B8:if(ctx)ctx.stereo=['mono','side-by-side (links eerst)','over-under (rechts eerst)','over-under (links eerst)','side-by-side (rechts eerst)'][uint()]||uint();break;
+        case 0x7671:out['Projectie']=['rectangular (plat)','equirectangular (360)','cubemap','mesh'][uint()]||uint();break;
+        case 0xB5:if(ctx)ctx.sr=Math.round(flt());break;
+        case 0x9F:if(ctx)ctx.ch=uint();break;
+        case 0x55B1:out['Kleur primaries']=uint()===9?'BT.2020':uint()===1?'BT.709':uint();break;
+        case 0x55BA:out['Bitdiepte']=uint()+' bit';break;
+        case 0x2383E3:if(ctx)ctx.fps=Math.round(1e9/uint()*100)/100;break;
+        case 0x63C5:case 0x4487:break;
+      }
+      if(MASTER.has(id.val)){
+        let childCtx=ctx;
+        if(id.val===0xAE){childCtx={};tracks.push(childCtx)}
+        walk(s,e,depth+1,childCtx);
+      }
+      if(sz.unknown)break;
+      p=e;
+    }
+  }
+  walk(0,u8.length,0,null);
+  if(duration)out['Duur (metadata)']=Math.round(duration*timeScale/1e9*10)/10+' s';
+  tracks.forEach((t,i)=>{out['Spoor '+(i+1)]=[t.type,t.codec,t.w?t.w+'x'+t.h:'',t.fps?t.fps+' fps':'',t.stereo?'stereo: '+t.stereo:'',t.ch?t.ch+' kanalen':'',t.sr?t.sr+' Hz':''].filter(Boolean).join(', ')});
+  const st=tracks.map(t=>t.stereo).filter(Boolean)[0];
+  if(out['Projectie']||st)out['➜ Conclusie']=(out['Projectie']||'projectie onbekend')+', '+(st||'stereo onbekend');
+  return out;
+}
+
 </script></body></html>
