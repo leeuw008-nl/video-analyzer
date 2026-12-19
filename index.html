@@ -16,7 +16,7 @@ button{background:#0284c7;color:#fff;border:0;border-radius:8px;padding:9px 14px
 small{color:#9ca3af}
 </style></head><body>
 <h1>🎬 Video Format Analyzer</h1>
-<div class="sub">Sleep videobestanden hierheen. Versie 3, met metadata voor MP4, MOV en WebM. Alles blijft lokaal op je eigen apparaat.</div>
+<div class="sub">Sleep videobestanden hierheen. Versie 4, met metadata voor MP4, MOV en WebM. Alles blijft lokaal op je eigen apparaat.</div>
 <button id="install">⬇ Installeren als app</button>
 <div id="drop">📂 Klik of sleep bestanden hierheen<br><small>.mp4 .webm .mov .mkv .avi .m4v .mpg .mpeg .ts .mts .m2ts .wmv .flv .3gp .ogv</small></div>
 <input type="file" id="file" multiple hidden accept="video/*,.mkv,.avi,.ts,.mts,.m2ts,.wmv,.flv,.mpg,.mpeg,.3gp,.ogv,.webm">
@@ -53,6 +53,46 @@ drop.onclick=()=>input.click();
 input.onchange=()=>handle(input.files);
 function fmtSize(b){return b>1e9?(b/1e9).toFixed(2)+' GB':(b/1e6).toFixed(1)+' MB'}
 function fmtDur(s){if(!isFinite(s))return '?';s=Math.round(s);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
+
+function applyConclusion(tr,hits,info){
+  var cell=tr.cells[4]; if(!cell)return;
+  var proj=(info.proj||'').toLowerCase(), stereo=(info.stereo||'').toLowerCase();
+  var isOU=/over|top-bottom|above/.test(stereo);
+  var isSBS=/side|left-right|left_right/.test(stereo);
+  var isMono=/mono/.test(stereo);
+  var is360=/360|equirect/.test(proj);
+  var is180=/180/.test(proj);
+  if(!proj&&!stereo){
+    if(hits.length>1)cell.innerHTML=hits.map(function(x){return x[0]}).join('<br>')+
+      '<br><span class="warn">⚠ Metadata bevat geen projectie/stereo-gegevens, dus 2D/3D blijft onzeker.</span>';
+    return;
+  }
+  var filtered=hits.filter(function(x){
+    var n=x[0];
+    if(isOU)return n.indexOf('VR360 OU')>=0;
+    if(isSBS)return n.indexOf('VR180')>=0||n.indexOf('SBS')>=0;
+    if(isMono)return n.indexOf('2D')===0;
+    if(is180)return n.indexOf('VR180')>=0;
+    if(is360)return n.indexOf('VR360')>=0;
+    return true;
+  });
+  var bewijs=[info.proj,info.stereo].filter(Boolean).join(', ');
+  if(filtered.length===1){
+    var x=filtered[0];
+    cell.innerHTML='<b>'+x[0]+'</b><br><span class="ok">✓ Bevestigd door metadata: '+bewijs+'</span>';
+    if(tr.cells[5])tr.cells[5].innerHTML=x[4];
+    if(tr.cells[9])tr.cells[9].innerHTML=x[5]+'<br><small>'+x[6]+'</small>';
+  }else if(filtered.length>1&&filtered.length<hits.length){
+    cell.innerHTML=filtered.map(function(x){return x[0]}).join('<br>')+
+      '<br><span class="warn">⚠ Metadata ('+bewijs+') beperkt het tot deze '+filtered.length+', maar beslist nog niet definitief.</span>';
+  }else if(filtered.length===0){
+    cell.innerHTML=hits.map(function(x){return x[0]}).join('<br>')+
+      '<br><span class="warn">⚠ Metadata ('+bewijs+') past bij geen van deze formaten. Controleer of de metadata wel klopt.</span>';
+  }else if(hits.length===1){
+    cell.innerHTML='<b>'+hits[0][0]+'</b><br><span class="ok">✓ Past bij metadata: '+bewijs+'</span>';
+  }
+}
+
 function handle(files){[...files].forEach(f=>{
  const tr=document.createElement('tr');tr.innerHTML='<td>⏳</td><td><b></b><br><small></small></td><td colspan="9">Analyseren…</td>';
  tr.querySelector('b').textContent=f.name;tr.querySelector('small').textContent='.'+(f.name.split('.').pop()||'').toLowerCase();
@@ -67,7 +107,7 @@ function handle(files){[...files].forEach(f=>{
    const amb=hits.length>1?'<br><span class="warn">⚠ Meerdere formaten hebben deze resolutie; 2D/3D is aan resolutie alleen niet te zien.</span>':'';
    tr.innerHTML='<td class="thumbcell"></td><td><b></b><br><small></small></td><td>'+w+' x '+h+'</td><td>'+ratio(w,h)+'<br><small>'+(w/h).toFixed(3)+'</small></td><td class="ok">'+names+amb+'</td><td>'+eyes+'</td><td>'+fmtDur(d)+'</td><td>'+fmtSize(f.size)+'</td><td>'+br+'</td><td>'+adv+'</td><td class="meta">metadata laden...</td>';
    tr.querySelector('b').textContent=f.name;tr.querySelector('small').textContent='.'+(f.name.split('.').pop()||'').toLowerCase();
-   if(window.analyzeMetadata){analyzeMetadata(f).then(function(m){var c=tr.querySelector('.meta');if(c)c.innerHTML=m;}).catch(function(e){var c=tr.querySelector('.meta');if(c)c.textContent='metadata fout: '+e.message;});} v.currentTime=Math.min(1,(d||2)/2);
+   if(window.analyzeMetadata){analyzeMetadata(f).then(function(res){var c=tr.querySelector('.meta');var m=(res&&res.html)?res.html:res; if(c)c.innerHTML=m;if(res&&res.info)applyConclusion(tr,hits,res.info);}).catch(function(e){var c=tr.querySelector('.meta');if(c)c.textContent='metadata fout: '+e.message;});} v.currentTime=Math.min(1,(d||2)/2);
    v.onseeked=()=>{try{const c=document.createElement('canvas');c.width=240;c.height=Math.max(1,240*h/w);c.getContext('2d').drawImage(v,0,0,c.width,c.height);const im=document.createElement('img');im.className='thumb';im.src=c.toDataURL('image/jpeg',.7);tr.querySelector('.thumbcell').appendChild(im)}catch(e){}};
  };
  v.onerror=()=>{tr.cells[2].innerHTML='<span class="warn">Browser kan deze codec/container niet lezen ('+fmtSize(f.size)+'). Bestandstype wel herkend.</span>';tr.cells[2].colSpan=9};
@@ -140,7 +180,7 @@ window.analyzeMetadata = async function(f){
     });
     var st=tracks.map(function(t){return t.stereo;}).filter(Boolean)[0];
     if(out['Projectie']||st)out['Conclusie']=(out['Projectie']||'projectie onbekend')+', '+(st||'stereo onbekend');
-    return render(out);
+    return {html:render(out),info:{proj:out['Projectie']||'',stereo:(tracks.map(function(t){return t.stereo;}).filter(Boolean)[0]||'')}};
   }
 
   if(['mp4','mov','m4v','3gp'].indexOf(ext)>=0){
@@ -195,9 +235,9 @@ window.analyzeMetadata = async function(f){
     var stereo=out2['Stereo (st3d)']||out2['Stereo (XMP)']||'';
     var proj=out2['Projectie (XMP)']||out2['Projectie']||'';
     if(proj||stereo)out2['Conclusie']=(/equirect/i.test(proj)?'360 graden equirectangular':(proj||'projectie onbekend'))+', '+(stereo||'stereo onbekend');
-    return render(out2);
+    return {html:render(out2),info:{proj:(out2['Projectie (XMP)']||out2['Projectie']||''),stereo:(out2['Stereo (st3d)']||out2['Stereo (XMP)']||'')}};
   }
-  return '<small>metadata: container niet ondersteund</small>';
+  return {html:'<small>metadata: container niet ondersteund</small>',info:{}};
 };
 </script>
 </body></html>
