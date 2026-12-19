@@ -16,7 +16,7 @@ button{background:#0284c7;color:#fff;border:0;border-radius:8px;padding:9px 14px
 small{color:#9ca3af}
 </style></head><body>
 <h1>🎬 Video Format Analyzer</h1>
-<div class="sub">Sleep videobestanden hierheen. Versie 10, met metadata voor MP4, MOV en WebM. Alles blijft lokaal op je eigen apparaat.</div>
+<div class="sub">Sleep videobestanden hierheen. Versie 11, met metadata voor MP4, MOV en WebM. Alles blijft lokaal op je eigen apparaat.</div>
 <button id="install">⬇ Installeren als app</button>
 <div id="drop">📂 Klik of sleep bestanden hierheen<br><small>.mp4 .webm .mov .mkv .avi .m4v .mpg .mpeg .ts .mts .m2ts .wmv .flv .3gp .ogv</small></div>
 <input type="file" id="file" multiple hidden accept="video/*,.mkv,.avi,.ts,.mts,.m2ts,.wmv,.flv,.mpg,.mpeg,.3gp,.ogv,.webm">
@@ -97,7 +97,7 @@ function applyConclusion(tr,hits,info){
     var n=x[0];
     if(isOU)return n.indexOf('VR360 OU')>=0;
     if(isSBS)return n.indexOf('VR180')>=0||n.indexOf('SBS')>=0;
-    if(isMono)return n.indexOf('2D')===0;
+    if(isMono)return n.indexOf('2D')>=0;
     if(is180)return n.indexOf('VR180')>=0;
     if(is360)return n.indexOf('VR360')>=0;
     return true;
@@ -189,8 +189,8 @@ async function analyzeVisual(v,tr,hits){
   if(hits.length<2)return;
   var cell=tr.cells[4];
   // alleen zinvol als er zowel 2D als 3D kandidaten zijn
-  var has2D=hits.some(function(x){return x[0].indexOf('2D')===0;});
-  var has3D=hits.some(function(x){return x[0].indexOf('3D')===0;});
+  var has2D=hits.some(function(x){return x[0].indexOf('2D')>=0;});
+  var has3D=hits.some(function(x){return x[0].indexOf('3D')>=0;});
   if(!has2D||!has3D)return;
   var dur=isFinite(v.duration)?v.duration:0;
   var times=dur>3?[dur*0.1,dur*0.3,dur*0.5,dur*0.7,dur*0.9]:[0.5];
