@@ -16,7 +16,7 @@ button{background:#0284c7;color:#fff;border:0;border-radius:8px;padding:9px 14px
 small{color:#9ca3af}
 </style></head><body>
 <h1>🎬 Video Format Analyzer</h1>
-<div class="sub">Sleep videobestanden hierheen. Versie 7, met metadata voor MP4, MOV en WebM. Alles blijft lokaal op je eigen apparaat.</div>
+<div class="sub">Sleep videobestanden hierheen. Versie 8, met metadata voor MP4, MOV en WebM. Alles blijft lokaal op je eigen apparaat.</div>
 <button id="install">⬇ Installeren als app</button>
 <div id="drop">📂 Klik of sleep bestanden hierheen<br><small>.mp4 .webm .mov .mkv .avi .m4v .mpg .mpeg .ts .mts .m2ts .wmv .flv .3gp .ogv</small></div>
 <input type="file" id="file" multiple hidden accept="video/*,.mkv,.avi,.ts,.mts,.m2ts,.wmv,.flv,.mpg,.mpeg,.3gp,.ogv,.webm">
@@ -116,7 +116,7 @@ function frameScores(v){
   function lum(x,y){var i=(y*W+x)*4;return (d[i]*0.299+d[i+1]*0.587+d[i+2]*0.114)/255;}
   function diffSBS(shift){
     var sum=0,n=0,hw=W/2;
-    for(var y=0;y<H;y+=2)for(var x=8;x<hw-8;x+=2){
+    for(var y=Math.floor(H*0.25);y<H*0.75;y+=2)for(var x=8;x<hw-8;x+=2){
       var x2=x+hw+shift; if(x2<0||x2>=W)continue;
       sum+=Math.abs(lum(x,y)-lum(x2,y));n++;
     }
@@ -134,7 +134,7 @@ function frameScores(v){
   var bestOU=1;for(var s2=-4;s2<=4;s2++)bestOU=Math.min(bestOU,diffOU(s2));
   // naad: linkerrand vs rechterrand (bij 360 sluit het beeld rondom aan)
   var seam=0,n2=0;
-  for(var y2=0;y2<H;y2+=2){seam+=Math.abs(lum(1,y2)-lum(W-2,y2));n2++;}
+  for(var y2=Math.floor(H*0.25);y2<H*0.75;y2+=2){seam+=Math.abs(lum(1,y2)-lum(W-2,y2));n2++;}
   seam=n2?seam/n2:1;
   // detail/variatie: bij een egaal beeld (lucht/titel) zegt gelijkenis niets
   var mean=0,cnt=0;
@@ -145,14 +145,14 @@ function frameScores(v){
   // randsterkte per pixel (gradiënt), genormaliseerd vergelijken
   function grad(x,y){return Math.abs(lum(Math.min(W-1,x+1),y)-lum(Math.max(0,x-1),y))+Math.abs(lum(x,Math.min(H-1,y+1))-lum(x,Math.max(0,y-1)));}
   function diffGradSBS(shift){var sum=0,n=0,hw=W/2;
-    for(var y=2;y<H-2;y+=2)for(var x=8;x<hw-8;x+=2){var x2=x+hw+shift;if(x2<2||x2>=W-2)continue;
+    for(var y=Math.max(2,Math.floor(H*0.25));y<H*0.75;y+=2)for(var x=8;x<hw-8;x+=2){var x2=x+hw+shift;if(x2<2||x2>=W-2)continue;
       sum+=Math.abs(grad(x,y)-grad(x2,y));n++;}
     return n?sum/n:1;}
   var bestGrad=1;for(var sg=-6;sg<=6;sg++)bestGrad=Math.min(bestGrad,diffGradSBS(sg));
   var gmean=0,gn=0;
   for(var gy=2;gy<H-2;gy+=2)for(var gx=2;gx<W-2;gx+=2){gmean+=grad(gx,gy);gn++;}
   gmean=gn?gmean/gn:0;
-  return {sbs:bestSBS,ou:bestOU,seam:seam,sd:sd,grad:bestGrad,gmean:gmean};
+  return {sbs:bestSBS,ou:bestOU,seam:seam,sd:sd,grad:bestGrad,gmean:gmean,mean:mean};
 }
 function seekTo(v,t){return new Promise(function(res){
   var done=false;function fin(){if(!done){done=true;res();}}
@@ -171,9 +171,13 @@ async function analyzeVisual(v,tr,hits){
   var scores=[];
   for(var i=0;i<times.length;i++){
     await seekTo(v,times[i]);
-    if(i===0)drawThumb(v,tr);
-    try{var sc=frameScores(v);if(sc.sd>0.03)scores.push(sc);}catch(e){}
+    await new Promise(function(r){setTimeout(r,120);});
+    try{var sc=frameScores(v);
+      if(sc.sd>0.03)scores.push(sc);
+      if(sc.mean>0.04&&sc.sd>0.03)drawThumb(v,tr);
+    }catch(e){}
   }
+  drawThumb(v,tr);
   if(!scores.length)return;
   function avg(k){return scores.reduce(function(a,s){return a+s[k];},0)/scores.length;}
   var sbs=avg('sbs'),ou=avg('ou'),seam=avg('seam'),sd=avg('sd');
@@ -182,10 +186,10 @@ async function analyzeVisual(v,tr,hits){
   var sbsN=sd>0?sbs/sd:1, ouN=sd>0?ou/sd:1;
   var sim=function(n){return Math.max(0,Math.round((1-n/1.4)*100))+'%';};
   var info={proj:'',stereo:''}, uitleg='';
-  if(sbsN<0.38&&gradN<0.75){info.stereo='side-by-side (beeldanalyse)';
+  if(sbsN<0.38&&gradN<0.60){info.stereo='side-by-side (beeldanalyse)';
     uitleg='linker- en rechterhelft zijn '+sim(sbsN)+' gelijk (randen '+(Math.round((1-gradN/1.4)*100))+'%)';}
   else if(ouN<0.38){info.stereo='over-under (beeldanalyse)';uitleg='boven- en onderhelft zijn '+sim(ouN)+' gelijk';}
-  else if(sbsN>0.62||gradN>1.0){info.stereo='mono (beeldanalyse)';
+  else if(sbsN>0.62||gradN>1.0||(sbsN>0.40&&gradN>0.68)){info.stereo='mono (beeldanalyse)';
     uitleg='linker- en rechterhelft zijn slechts '+sim(sbsN)+' gelijk'+(seam<0.5*sd?', en de beeldranden sluiten rondom aan (360-naad)':'');}
   else{
     cell.innerHTML=hits.map(function(x){return x[0]}).join('<br>')+
