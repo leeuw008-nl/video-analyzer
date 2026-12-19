@@ -1,0 +1,20 @@
+Video Format Analyzer - PWA
+============================
+Installeren kan NIET door index.html dubbel te klikken (file://).
+Een PWA heeft een webserver nodig: https:// of http://localhost
+
+Optie A - lokaal op Windows (snelst testen):
+1. Pak de zip uit, bijv. in C:\video-analyzer
+2. Open PowerShell in die map (Shift + rechtermuisknop > PowerShell hier openen)
+3. Typ:  py -m http.server 8000
+   (geen Python? installeer via python.org, of gebruik: npx serve .)
+4. Open in Chrome/Edge: http://localhost:8000
+5. Klik op 'Installeren als app' of het installatie-icoon in de adresbalk.
+   Daarna staat hij in het Startmenu en werkt hij ook offline.
+   Let op: de server in stap 3 moet draaien als je hem opnieuw opent
+   en hij nog niet in de cache staat; na installatie werkt hij offline.
+
+Optie B - eigen webruimte:
+Upload de hele inhoud van deze map naar je hosting (https).
+Open het adres in Chrome/Edge/Android en installeer.
+Op iPhone/iPad: Safari > Deel > Zet op beginscherm.

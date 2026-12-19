@@ -1,0 +1,78 @@
+<!DOCTYPE html><html lang="nl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Video Format Analyzer</title>
+<link rel="manifest" href="manifest.json"><meta name="theme-color" content="#111827">
+<link rel="icon" href="icons/icon-192.png">
+<style>
+body{font-family:system-ui,Segoe UI,Arial,sans-serif;background:#111827;color:#e5e7eb;margin:0;padding:20px}
+h1{font-size:22px;margin:0 0 4px}.sub{color:#9ca3af;margin-bottom:16px}
+#drop{border:2px dashed #38bdf8;border-radius:14px;padding:34px;text-align:center;cursor:pointer;background:#0f172a}
+#drop.over{background:#12314a}
+table{width:100%;border-collapse:collapse;margin-top:18px;font-size:14px}
+th,td{border-bottom:1px solid #374151;padding:8px;text-align:left;vertical-align:top}
+th{color:#93c5fd}img.thumb{width:120px;border-radius:8px;display:block}
+button{background:#0284c7;color:#fff;border:0;border-radius:8px;padding:9px 14px;cursor:pointer;font-size:14px}
+#install{display:none;margin-bottom:14px}.warn{color:#fbbf24}.ok{color:#34d399}
+small{color:#9ca3af}
+</style></head><body>
+<h1>🎬 Video Format Analyzer</h1>
+<div class="sub">Sleep videobestanden hierheen. Alles blijft lokaal op je eigen apparaat.</div>
+<button id="install">⬇ Installeren als app</button>
+<div id="drop">📂 Klik of sleep bestanden hierheen<br><small>.mp4 .webm .mov .mkv .avi .m4v .mpg .mpeg .ts .mts .m2ts .wmv .flv .3gp .ogv</small></div>
+<input type="file" id="file" multiple hidden accept="video/*,.mkv,.avi,.ts,.mts,.m2ts,.wmv,.flv,.mpg,.mpeg,.3gp,.ogv,.webm">
+<table><thead><tr><th>Voorbeeld</th><th>Bestand</th><th>Resolutie</th><th>Verhouding</th><th>Herkend formaat</th><th>Per oog</th><th>Duur</th><th>Grootte</th><th>Bitrate</th><th>Advies uit tabel</th></tr></thead>
+<tbody id="rows"></tbody></table>
+<script>
+const FORMATS=[
+["2D FHD","2D","16:9",[[1920,1080]],"N.v.t. (2D)","H.264 8-15 / 12-20 · H.265 5-10 / 8-14 Mbps","Standaard HD"],
+["2D UHD 4K","2D","16:9",[[3840,2160]],"N.v.t. (2D)","H.264 35-50 / 55-80 · H.265 20-35 / 35-50 Mbps","Standaard Ultra HD"],
+["2D VR360 4K","2D","2:1",[[3840,1920],[4096,2048]],"N.v.t. (2D)","H.264 45-70 / 65-100 · H.265 30-50 / 45-70 Mbps","Equirectangular 360 2D"],
+["2D VR360 5.7K","2D","2:1",[[5760,2880]],"N.v.t. (2D)","H.265 50-80 / 70-110 Mbps","Consumenten 360-camera's"],
+["2D VR360 8K","2D","2:1",[[7680,3840],[8192,4096]],"N.v.t. (2D)","H.265 80-120 / 110-160 Mbps","Hoge scherpte VR"],
+["3D FHD Half-SBS","3D","16:9",[[1920,1080]],"960 x 1080 (uitgerekt 16:9)","H.264 12-18 / 18-25 · H.265 8-12 / 12-18 Mbps","Horizontaal gehalveerd"],
+["3D FHD Full-SBS","3D","32:9",[[3840,1080]],"1920 x 1080","H.264 20-30 / 30-45 · H.265 14-20 / 20-30 Mbps","Volledig 1080p per oog"],
+["3D 4K Half-SBS","3D","16:9",[[3840,2160]],"1920 x 2160 (uitgerekt 16:9)","H.264 40-60 / 60-90 · H.265 25-40 / 40-60 Mbps","Compatibel met 4K-spelers"],
+["3D 4K Full-SBS","3D","32:9",[[7680,2160]],"3840 x 2160","H.265 60-100 / 90-140 Mbps","Volledig 4K per oog"],
+["3D VR180 4K","3D","2:1",[[3840,1920],[4096,2048]],"1920 x 1920 / 2048 x 2048","H.264 50-75 / 75-110 · H.265 35-50 / 50-75 Mbps","Side-by-Side VR180"],
+["3D VR180 5.7K","3D","2:1",[[5760,2880]],"2880 x 2880","H.265 65-95 / 90-130 Mbps","Balans grootte/scherpte"],
+["3D VR180 6K","3D","2:1",[[6000,3000]],"3000 x 3000","H.265 70-105 / 100-145 Mbps","Canon RF 5.2mm Dual Fisheye"],
+["3D VR180 8K","3D","2:1",[[7680,3840],[8192,4096]],"3840 x 3840 / 4096 x 4096","H.265 90-140 / 120-180 Mbps","4K per oog VR180"],
+["3D VR360 OU 4K","3D","1:1",[[3840,3840],[4096,4096]],"3840 x 1920 / 4096 x 2048","H.264 75-110 / 110-150 · H.265 50-80 / 75-115 Mbps","Over-Under 360 3D"],
+["3D VR360 OU 6K","3D","1:1",[[5760,5760],[6144,6144]],"5760 x 2880 / 6144 x 3072","H.265 80-120 / 115-165 Mbps","Over-Under, betere scherpte"],
+["3D VR360 OU 8K","3D","1:1",[[7680,7680],[8192,8192]],"7680 x 3840 / 8192 x 4096","H.265 100-150+ / 140-200+ Mbps","4K per oog in 360 graden"]];
+function gcd(a,b){return b?gcd(b,a%b):a}
+function ratio(w,h){const g=gcd(w,h);return (w/g)+":"+(h/g)}
+function classify(w,h){let hits=FORMATS.filter(f=>f[3].some(r=>r[0]===w&&r[1]===h));
+ if(hits.length)return hits;
+ // dichtstbijzijnde op verhouding + breedte
+ let best=null,bd=1e18;FORMATS.forEach(f=>f[3].forEach(r=>{let d=Math.abs(Math.log(w/r[0]))+Math.abs(Math.log((w/h)/(r[0]/r[1])))*2;if(d<bd){bd=d;best=f}}));
+ return best?[Object.assign([],best,{approx:true})]:[]}
+const drop=document.getElementById('drop'),input=document.getElementById('file'),rows=document.getElementById('rows');
+drop.onclick=()=>input.click();
+['dragover','dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.toggle('over',ev==='dragover');if(ev==='drop')handle(e.dataTransfer.files)}));
+input.onchange=()=>handle(input.files);
+function fmtSize(b){return b>1e9?(b/1e9).toFixed(2)+' GB':(b/1e6).toFixed(1)+' MB'}
+function fmtDur(s){if(!isFinite(s))return '?';s=Math.round(s);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
+function handle(files){[...files].forEach(f=>{
+ const tr=document.createElement('tr');tr.innerHTML='<td>⏳</td><td><b></b><br><small></small></td><td colspan="8">Analyseren…</td>';
+ tr.querySelector('b').textContent=f.name;tr.querySelector('small').textContent='.'+(f.name.split('.').pop()||'').toLowerCase();
+ rows.prepend(tr);
+ const url=URL.createObjectURL(f),v=document.createElement('video');v.muted=true;v.preload='metadata';v.src=url;
+ v.onloadedmetadata=()=>{const w=v.videoWidth,h=v.videoHeight,d=v.duration;
+   const br=d? (f.size*8/d/1e6).toFixed(1)+' Mbps':'?';
+   const hits=classify(w,h);
+   const names=hits.map(x=>(x.approx?'≈ ':'')+x[0]).join('<br>')||'Onbekend';
+   const eyes=[...new Set(hits.map(x=>x[4]))].join('<br>');
+   const adv=hits.map(x=>x[5]+'<br><small>'+x[6]+'</small>').join('<hr>');
+   const amb=hits.length>1?'<br><span class="warn">⚠ Meerdere formaten hebben deze resolutie; 2D/3D is aan resolutie alleen niet te zien.</span>':'';
+   tr.innerHTML='<td class="thumbcell"></td><td><b></b><br><small></small></td><td>'+w+' x '+h+'</td><td>'+ratio(w,h)+'<br><small>'+(w/h).toFixed(3)+'</small></td><td class="ok">'+names+amb+'</td><td>'+eyes+'</td><td>'+fmtDur(d)+'</td><td>'+fmtSize(f.size)+'</td><td>'+br+'</td><td>'+adv+'</td>';
+   tr.querySelector('b').textContent=f.name;tr.querySelector('small').textContent='.'+(f.name.split('.').pop()||'').toLowerCase();
+   v.currentTime=Math.min(1,(d||2)/2);
+   v.onseeked=()=>{try{const c=document.createElement('canvas');c.width=240;c.height=Math.max(1,240*h/w);c.getContext('2d').drawImage(v,0,0,c.width,c.height);const im=document.createElement('img');im.className='thumb';im.src=c.toDataURL('image/jpeg',.7);tr.querySelector('.thumbcell').appendChild(im)}catch(e){}};
+ };
+ v.onerror=()=>{tr.cells[2].innerHTML='<span class="warn">Browser kan deze codec/container niet lezen ('+fmtSize(f.size)+'). Bestandstype wel herkend.</span>';tr.cells[2].colSpan=8};
+})}
+let deferred;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferred=e;document.getElementById('install').style.display='inline-block'});
+document.getElementById('install').onclick=async()=>{if(deferred){deferred.prompt();await deferred.userChoice;deferred=null}};
+if('serviceWorker' in navigator)navigator.serviceWorker.register('service-worker.js');
+</script></body></html>
